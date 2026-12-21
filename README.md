@@ -408,7 +408,7 @@ thing on the network:
 | Access | `read-only`: the supervisor terminates TLS and allows only read requests, such as `GET`. A `POST` gets `403`. |
 | Program | `/usr/bin/curl`. Any other program, such as Bash's `/dev/tcp`, gets `Permission denied`. |
 
-Every other host is refused: `curl` reports `Couldn't connect to server`. The policy is baked into the
+Every other host is refused: `curl` reports `Could not connect to server`. The policy is baked into the
 sandbox image (`sandbox/Dockerfile`) at `/etc/openshell/policy.yaml`. The agent
 creates each sandbox from that image, and OpenShell reads the policy from the
 file because the create request doesn't include one. To check the file after
@@ -666,7 +666,7 @@ kubectl --context kind-demo-openshell -n openshell get pods
 |---|---|---|
 | `openshell-0` | The `openshell` Argo CD app, as a StatefulSet | The OpenShell gateway (`quay.io/ai-openshell/gateway`). It serves the gRPC API on port 8080, which the CLI reaches through host port 9004 and the chat agent reaches in the cluster. It creates, runs commands in, and deletes sandboxes, and keeps its state in SQLite on a persistent volume. |
 | `chat-agent-<hash>` | The `chat-agent` Argo CD app, as a Deployment | The chat agent. It runs each turn with the panel's harness, calls the model on Crusoe, and sends each `shell` command to the gateway. |
-| `default--chat-<panel ID>` | The gateway, through a `Sandbox` resource | One sandbox: an Ubuntu 24.04 pod where a panel's commands run. The name is the OpenShell workspace (`default`), two hyphens, and the sandbox name. Init containers copy in the OpenShell sandbox runtime and set up `/sandbox`, and the runtime then runs as the pod's main process. |
+| `default--chat-<panel ID>` | The gateway, through a `Sandbox` resource | One sandbox: an Ubuntu 26.04 pod where a panel's commands run. The name is the OpenShell workspace (`default`), two hyphens, and the sandbox name. Init containers copy in the OpenShell sandbox runtime and set up `/sandbox`, and the runtime then runs as the pod's main process. |
 | `os-supervisor-<sandbox UUID>` | The gateway, one per sandbox | The OpenShell supervisor (`quay.io/ai-openshell/supervisor`) paired with one sandbox pod. It runs separately from the sandbox, so the sandbox's commands can't reach or change it. |
 
 Each sandbox and its supervisor share the label
@@ -824,7 +824,7 @@ $ openshell sandbox exec chat-<panel ID> -- bash -c \
 200
 $ openshell sandbox exec chat-<panel ID> -- bash -c \
     'curl -sS -o /dev/null https://example.com'
-curl: (7) Failed to connect to example.com port 443 after 1 ms: Couldn't connect to server
+curl: (7) Failed to connect to example.com port 443 after 3 ms: Could not connect to server
 $ openshell sandbox exec chat-<panel ID> -- bash -c \
     'exec 3<>/dev/tcp/en.wikipedia.org/443'
 bash: line 1: /dev/tcp/en.wikipedia.org/443: Permission denied

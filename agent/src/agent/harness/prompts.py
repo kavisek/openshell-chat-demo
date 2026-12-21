@@ -12,7 +12,7 @@ Run one tool call at a time, read its output, and then answer concisely in Markd
 When you use search results, cite the Wikipedia URLs."""
 
 SHELL_DOC = """Run a bash command in this chat's isolated Linux sandbox and return its exit
-code, stdout, and stderr. The sandbox is an Ubuntu 24.04 pod on a Kubernetes cluster,
+code, stdout, and stderr. The sandbox is an Ubuntu 26.04 pod on a Kubernetes cluster,
 managed by NVIDIA OpenShell. Its working directory is /sandbox, and files persist for
 the rest of the chat. It has bash, coreutils, curl, and jq, but no python3 or git. Its
 policy blocks all network access except read-only requests to en.wikipedia.org by curl."""
