@@ -308,6 +308,7 @@ gateway and Crusoe.
 | `make crusoe_secret` | Updates the Crusoe API key Secret after you change `.env`. |
 | `make db_shell` | Opens `psql` on the chat history database. |
 | `make test` | Runs the backend, agent, and frontend checks. |
+| `make test_sandbox` | Builds the chat sandbox image, and checks it has what the `web_search` tool and its policy need. |
 | `make kind_delete` | Deletes the cluster and everything in it. |
 
 `make view` pins the `kind-demo-openshell` context, so k9s can't open on
@@ -1014,9 +1015,31 @@ policy with `--policy`.
 
 ## Run the Checks
 
+To run the linters, type checkers, and tests of the backend, the agent, and the
+frontend, run:
+
 ```sh
 make test
 ```
+
+The frontend's tests run on Node's built-in test runner (`npm test` in
+`frontend/`). The agent's integration tests start Postgres in a container, so
+they need Docker.
+
+To build the chat sandbox image and check that it has what the `web_search` tool
+and its OpenShell policy need, run:
+
+```sh
+make test_sandbox
+```
+
+The check builds the image from `sandbox/`, and runs it without a network. It
+confirms the following:
+
+- `curl` is at `/usr/bin/curl`, the only binary the policy lets reach Wikipedia.
+- The image's `jq` prints the `web_search` results as the agent's tests expect.
+- The image carries `sandbox/policy.yaml` unchanged, and has every path the
+  policy names.
 
 ## Clean Up
 

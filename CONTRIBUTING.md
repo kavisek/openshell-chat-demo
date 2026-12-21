@@ -33,6 +33,12 @@ Docker. To run only them:
 cd agent && uv run pytest -m integration
 ```
 
+If you change `sandbox/`, also run the sandbox image check, which needs Docker:
+
+```sh
+make test_sandbox
+```
+
 ## Make a Change
 
 1. For anything bigger than a small fix, open an issue first, so we can agree

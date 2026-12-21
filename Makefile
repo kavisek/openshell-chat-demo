@@ -32,7 +32,7 @@ ACTIVE         = $$(sed -n 's/.*variant: "\([ab]\)".*ab-active-variant.*/\1/p' $
 
 include Makefile.kind Makefile.argo
 
-.PHONY: start check_tools health view images ab_status ab_toggle ab_set ab_compare test \
+.PHONY: start check_tools health view images ab_status ab_toggle ab_set ab_compare test test_sandbox \
   openshell_kek crusoe_secret chat_db_secret db_shell openshell_ready openshell_connect \
   openshell_status
 
@@ -126,7 +126,11 @@ ab_compare:
 test:
 	cd backend && uv run ruff check . && uv run mypy src && uv run pytest -q
 	cd agent && uv run ruff check . && uv run mypy src && uv run pytest -q
-	cd frontend && npm run lint && npx tsc --noEmit
+	cd frontend && npm run lint && npx tsc --noEmit && npm test
+
+# Builds the chat sandbox image and checks it has what web_search and its policy need.
+test_sandbox:
+	sandbox/test.sh
 
 # The gateway's credential-storage key-encryption key. Created once and never
 # replaced: a new key makes every stored provider credential unreadable. It stays
