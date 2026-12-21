@@ -13,6 +13,11 @@ updates:
     directory: /frontend
     schedule:
       interval: weekly
+    ignore:
+      # typescript-eslint, which Next's lint config uses, supports only TypeScript
+      # below 6.1. Remove this once it supports TypeScript 7.
+      - dependency-name: typescript
+        versions: [">=6.1.0"]
     groups:
       minor-and-patch:
         update-types: [minor, patch]
