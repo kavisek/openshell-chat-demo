@@ -1,0 +1,59 @@
+# The egress that an OpenShell supervisor needs, and nothing more.
+#
+# Documentation only: this policy restricts nothing. NetworkPolicies are additive, and
+# the gateway gives every supervisor the allow-all egress policy
+# openshell-sandbox-supervisors, which it recreates if it's deleted or changed. A
+# supervisor can reach whatever either policy allows. To enforce these rules, use a CNI
+# that supports AdminNetworkPolicy or its own deny rules (such as Calico), because
+# kindnet doesn't. See "Restrict supervisor egress" in the README.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: supervisor-egress
+  labels:
+    app.kubernetes.io/part-of: openshell
+spec:
+  podSelector:
+    matchLabels:
+      openshell.ai/boundary-role: supervisor
+  policyTypes: [Egress]
+  egress:
+  # DNS, through the cluster's CoreDNS.
+  - to:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: kube-system
+      podSelector:
+        matchLabels:
+          k8s-app: kube-dns
+    ports:
+    - {port: 53, protocol: UDP}
+    - {port: 53, protocol: TCP}
+  # The gateway's gRPC API: registration, policy, status, and logs.
+  - to:
+    - podSelector:
+        matchLabels:
+          app.kubernetes.io/name: openshell
+          app.kubernetes.io/instance: openshell
+    ports:
+    - {port: 8080, protocol: TCP}
+  # Sandbox pods, on the boundary port. The gateway's os-control-<UUID> policy limits
+  # each supervisor to its own sandbox.
+  - to:
+    - podSelector:
+        matchLabels:
+          openshell.ai/boundary-role: workload
+    ports:
+    - {port: 5500, protocol: TCP}
+  # Hosts outside the cluster that a sandbox's policy allows. Private ranges are left
+  # out, so the cluster's pods (10.244.0.0/16), Services (10.96.0.0/16), and nodes and
+  # API server (the kind Docker network, 172.19.0.0/16) stay unreachable.
+  - to:
+    - ipBlock:
+        cidr: 0.0.0.0/0
+        except:
+        - 10.0.0.0/8
+        - 172.16.0.0/12
+        - 192.168.0.0/16
+        - 169.254.0.0/16
+        - 100.64.0.0/10

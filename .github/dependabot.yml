@@ -1,0 +1,22 @@
+# Weekly dependency updates, grouped so minor and patch bumps arrive as one pull
+# request per service. Bump the service's image tag when you merge one.
+version: 2
+updates:
+  - package-ecosystem: uv
+    directories: [/agent, /backend]
+    schedule:
+      interval: weekly
+    groups:
+      minor-and-patch:
+        update-types: [minor, patch]
+  - package-ecosystem: npm
+    directory: /frontend
+    schedule:
+      interval: weekly
+    groups:
+      minor-and-patch:
+        update-types: [minor, patch]
+  - package-ecosystem: docker
+    directories: [/agent, /backend, /frontend, /sandbox]
+    schedule:
+      interval: weekly

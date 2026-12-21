@@ -1,0 +1,34 @@
+# kind cluster lifecycle. Included from the repo Makefile. Run from the repo root:
+# kind-config.yaml extraMounts use relative paths.
+#
+#   make kind_create                                    # create the cluster if it doesn't exist
+#   make kind_load IMAGE=<name> TAG=<tag> CONTEXT=<dir> # build an image and load it onto the nodes
+#   make kind_status                                    # nodes and pods
+#   make kind_delete                                    # delete the cluster (confirm first)
+
+CLUSTER ?= demo-openshell
+CONTEXT ?= .
+KCTX    := kind-$(CLUSTER)
+
+.PHONY: kind_create kind_delete kind_load kind_status kind_logs
+
+kind_create:
+	@kind get clusters 2>/dev/null | grep -qx $(CLUSTER) || kind create cluster --name $(CLUSTER) --config kind-config.yaml
+	@kubectl cluster-info --context $(KCTX)
+
+kind_delete:
+	kind delete cluster --name $(CLUSTER)
+
+# Never :latest, since kubelet would try to pull it instead of using the loaded image.
+kind_load: kind_create
+	@test -n "$(IMAGE)" && test -n "$(TAG)" || (echo "Set IMAGE and TAG" && exit 1)
+	docker build -t $(IMAGE):$(TAG) $(CONTEXT)
+	kind load docker-image $(IMAGE):$(TAG) --name $(CLUSTER)
+
+kind_status:
+	kubectl get nodes -o wide --context $(KCTX)
+	kubectl get pods -A --context $(KCTX)
+
+# Dumps node, kubelet, and container logs for debugging a broken cluster.
+kind_logs:
+	kind export logs ./kind-logs --name $(CLUSTER)

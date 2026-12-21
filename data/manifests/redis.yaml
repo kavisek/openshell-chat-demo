@@ -1,0 +1,63 @@
+# Redis: a read cache in front of Postgres for the chat history. It keeps nothing on
+# disk and evicts the least recently used keys when full, so losing it only makes
+# reads slower. The chat agent treats a Redis outage as a cache miss.
+apiVersion: v1
+kind: Service
+metadata:
+  name: redis
+  labels:
+    app: redis
+spec:
+  selector:
+    app: redis
+  ports:
+  - name: redis
+    port: 6379
+    targetPort: redis
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: redis
+  labels:
+    app: redis
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: redis
+  template:
+    metadata:
+      labels:
+        app: redis
+    spec:
+      # uid 999 is the redis user in the Alpine image.
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 999
+        runAsGroup: 999
+      containers:
+      - name: redis
+        image: redis:8-alpine
+        imagePullPolicy: IfNotPresent
+        args: ["--save", "", "--appendonly", "no",
+               "--maxmemory", "128mb", "--maxmemory-policy", "allkeys-lru"]
+        ports:
+        - name: redis
+          containerPort: 6379
+        readinessProbe:
+          exec:
+            command: ["redis-cli", "ping"]
+          periodSeconds: 5
+        livenessProbe:
+          exec:
+            command: ["redis-cli", "ping"]
+          periodSeconds: 10
+          initialDelaySeconds: 10
+        resources:
+          requests:
+            cpu: 25m
+            memory: 32Mi
+          limits:
+            cpu: 500m
+            memory: 192Mi

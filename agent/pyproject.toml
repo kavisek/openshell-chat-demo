@@ -1,0 +1,70 @@
+[project]
+name = "chat-agent"
+version = "0.4.1"
+license = "MIT"
+description = "NeMo Agent Toolkit chat agent that runs its tool calls in NVIDIA OpenShell sandboxes."
+readme = "README.md"
+requires-python = ">=3.12,<3.14"
+dependencies = [
+    "alembic>=1.20.1",
+    "asyncpg>=0.32.0",
+    "deepagents>=0.7.53",
+    "fastapi[standard]>=0.168.3",
+    "google-adk>=2.17.1",
+    "httpx>=0.29.0",
+    "langchain-ollama>=1.2.0",
+    "litellm>=1.114.2",
+    "nvidia-nat[langchain]==1.10.0",
+    "openshell==0.1.13",
+    "pydantic-settings>=2.16.4",
+    "redis>=5",
+    "sqlalchemy[asyncio]>=2.0",
+    "strands-agents[openai]>=1.70.0",
+]
+
+[build-system]
+requires = ["uv_build>=0.13.10,<0.14.0"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-name = "agent"
+
+# NAT discovers plugins through this entry point group, so `nat run` and `nat serve`
+# find the Ollama LLM and the OpenShell tool without an explicit import.
+[project.entry-points."nat.components"]
+chat_agent = "agent.plugins"
+
+[dependency-groups]
+dev = [
+    "mypy>=2.5.0",
+    "pytest>=9.2.0",
+    "ruff>=0.17.8",
+    "testcontainers[postgres]>=4.15.0",
+    "types-grpcio>=1.0.0",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"
+markers = ["integration: needs Docker, to run Postgres in a container"]
+filterwarnings = ["ignore::DeprecationWarning", "ignore:authlib.jose module is deprecated"]
+
+[tool.ruff]
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]
+
+[tool.mypy]
+strict = true
+
+# NAT and LangChain ship partial type information; keep strict checks on our code.
+[[tool.mypy.overrides]]
+module = ["nat.*", "langchain_ollama.*", "langchain_core.*"]
+follow_untyped_imports = true
+disallow_any_unimported = false
+
+# NAT's registration decorators are untyped.
+[[tool.mypy.overrides]]
+module = ["agent.plugins"]
+disallow_untyped_decorators = false

@@ -1,0 +1,47 @@
+# NeMo Agent Toolkit workflow for the chat agent. NAT expands ${VAR:-default}, so the
+# same file runs on the host and in the cluster. CRUSOE_API_KEY comes from .env on the
+# host, and from the crusoe-api-key Secret in the cluster.
+#   uv run --env-file ../.env nat run --config_file workflow.yml \
+#     --input "How many CPUs does the sandbox have?"
+llms:
+  model:
+    _type: crusoe
+    model_name: ${CRUSOE_MODEL:-deepseek-ai/DeepSeek-V4.1-Flash}
+    base_url: ${CRUSOE_BASE_URL:-https://api.inference.crusoecloud.com/v1}
+    api_key: ${CRUSOE_API_KEY}
+    thinking: true
+    temperature: 0.2
+  # To run the model locally instead, point the workflow's llm_name at this one.
+  local:
+    _type: ollama
+    model_name: ${OLLAMA_MODEL:-gemma4:e4b-mlx}
+    base_url: ${OLLAMA_BASE_URL:-http://localhost:11434}
+    reasoning: true
+
+functions:
+  # Each chat gets its own OpenShell sandbox, created on the chat's first command.
+  shell:
+    _type: openshell_shell
+    timeout_seconds: 60
+  # Searches Wikipedia from the chat's sandbox. The sandbox policy allows no other site.
+  web_search:
+    _type: openshell_web_search
+    timeout_seconds: 60
+
+workflow:
+  _type: tool_calling_agent
+  llm_name: model
+  tool_names: [shell, web_search]
+  max_iterations: 8
+  max_history: 30
+  system_prompt: |
+    You are a helpful assistant running in a chat demo. You have two tools. `shell`
+    runs bash commands in an isolated Linux sandbox that NVIDIA OpenShell runs as a
+    pod on a Kubernetes cluster. Each chat has its own sandbox, and files in it
+    persist for the whole chat. `web_search` searches English Wikipedia from that
+    sandbox. The sandbox's OpenShell policy allows network access only to Wikipedia,
+    so use `web_search` for facts you need to look up, and don't try other websites.
+    Use `shell` when a question needs real command output, such as inspecting the
+    system, counting, or working with files. Run one tool call at a time, read its
+    output, and then answer concisely in Markdown. When you use search results, cite
+    the Wikipedia URLs.

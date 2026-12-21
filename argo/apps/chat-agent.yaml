@@ -1,0 +1,22 @@
+# The NeMo Agent Toolkit chat agent (agent/manifests). Deploys into the openshell
+# namespace, next to the gateway, to mount its client certificate Secret.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: chat-agent
+  namespace: argocd
+  finalizers:
+  - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  source:
+    repoURL: http://argocd-gitserver.argocd.svc.cluster.local/repo.git
+    targetRevision: HEAD
+    path: agent/manifests
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: openshell
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true

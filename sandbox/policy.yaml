@@ -1,0 +1,35 @@
+# The OpenShell policy of every chat sandbox. The sandbox's supervisor enforces it.
+#
+# Network: only Wikipedia, read-only, and only from curl, for the web_search tool.
+# Every other host, and every other program, gets "Permission denied". To check the
+# file, run: openshell policy lint sandbox/policy.yaml
+version: 1
+filesystem_policy:
+  include_workdir: true
+  read_only:
+    - /bin
+    - /usr
+    - /lib
+    - /proc
+    - /dev/urandom
+    - /etc
+    - /var/log
+    - /sys/fs/cgroup
+  read_write:
+    - /tmp
+    - /dev/null
+landlock:
+  compatibility: best_effort
+network_policies:
+  wikipedia:
+    name: wikipedia
+    endpoints:
+      # The supervisor terminates TLS with its own CA, which OpenShell adds to the
+      # sandbox's CA bundle (CURL_CA_BUNDLE), and allows only read requests.
+      - host: en.wikipedia.org
+        port: 443
+        protocol: rest
+        enforcement: enforce
+        access: read-only
+    binaries:
+      - path: /usr/bin/curl

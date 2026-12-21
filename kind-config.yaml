@@ -1,0 +1,58 @@
+# kind cluster: one control-plane and one worker, with Argo CD deploying the apps.
+# Create it from the repo root (`make kind_create` does this): relative extraMounts
+# paths resolve against the directory that `kind create` runs in.
+# Port mappings and mounts are fixed at creation. Changing them means recreating the cluster.
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+name: demo-openshell
+nodes:
+- role: control-plane
+  # Default node image of kind v0.32.0. Change it together with the kind version.
+  image: kindest/node:v1.36.1@sha256:3489c7674813ba5d8b1a9977baea8a6e553784dab7b84759d1014dbd78f7ebd5
+  # This repo uses the 9000 series for every UI and API. The NodePort for host
+  # port 90xx is 300xx. The full table is in the README.
+  #   Frontend   30000 -> 9000
+  #   Argo CD    30001 -> 9001
+  #   Backend A  30002 -> 9002
+  #   Backend B  30003 -> 9003
+  #   OpenShell  30004 -> 9004 (gateway, gRPC over mTLS)
+  # listenAddress 127.0.0.1 keeps everything off the LAN (Argo CD runs with anonymous admin).
+  extraPortMappings:
+  - containerPort: 30000    # Frontend (Next.js)
+    hostPort: 9000
+    listenAddress: "127.0.0.1"
+    protocol: TCP
+  - containerPort: 30001    # Argo CD
+    hostPort: 9001
+    listenAddress: "127.0.0.1"
+    protocol: TCP
+  - containerPort: 30002    # Inference backend A
+    hostPort: 9002
+    listenAddress: "127.0.0.1"
+    protocol: TCP
+  - containerPort: 30003    # Inference backend B
+    hostPort: 9003
+    listenAddress: "127.0.0.1"
+    protocol: TCP
+  - containerPort: 30004    # OpenShell gateway
+    hostPort: 9004
+    listenAddress: "127.0.0.1"
+    protocol: TCP
+  kubeadmConfigPatches:
+  - |
+    kind: InitConfiguration
+    nodeRegistration:
+      kubeletExtraArgs:
+        system-reserved: memory=100Mi,cpu=100m
+        kube-reserved: memory=100Mi,cpu=100m
+# The control-plane stays tainted NoSchedule, so every pod lands on this worker,
+# where the repo mount used by the git server is visible.
+- role: worker
+  # Default node image of kind v0.32.0. Change it together with the kind version.
+  image: kindest/node:v1.36.1@sha256:3489c7674813ba5d8b1a9977baea8a6e553784dab7b84759d1014dbd78f7ebd5
+  extraMounts:
+  # The whole repo, bare-cloned and served to Argo CD by the in-cluster git server
+  # (argo/gitserver.yaml), so Argo deploys from local commits with no remote git host.
+  - hostPath: .
+    containerPath: /repo
+    readOnly: true

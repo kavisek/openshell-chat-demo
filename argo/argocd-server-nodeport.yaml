@@ -1,0 +1,20 @@
+# Argo CD UI on the host at http://localhost:9001 (kind extraPortMappings 30001->9001).
+# argocd-server runs with server.insecure=true (set by `make argo_start`), so it
+# serves plain HTTP on 8080. Local dev only.
+apiVersion: v1
+kind: Service
+metadata:
+  name: argocd-server-nodeport
+  namespace: argocd
+  labels:
+    app.kubernetes.io/name: argocd-server-nodeport
+    app.kubernetes.io/part-of: argocd
+spec:
+  type: NodePort
+  selector:
+    app.kubernetes.io/name: argocd-server
+  ports:
+  - name: http
+    port: 80
+    targetPort: 8080
+    nodePort: 30001

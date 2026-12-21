@@ -1,0 +1,134 @@
+# NeMo Agent Toolkit chat agent. It runs in the openshell namespace so it can mount the
+# gateway's chart-generated client certificate (Secret openshell-client-tls) and run
+# each chat's tool calls in an OpenShell sandbox over mTLS. The frontend calls it
+# in-cluster; it has no NodePort.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: chat-agent
+  labels:
+    app: chat-agent
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: chat-agent
+  template:
+    metadata:
+      labels:
+        app: chat-agent
+    spec:
+      # Reads pods and NetworkPolicies for the Policies tab (agent/manifests/rbac.yaml).
+      serviceAccountName: chat-agent
+      # The image runs as uid 10001. fsGroup makes the mounted client key readable by
+      # that group without making it world-readable.
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        fsGroup: 10001
+      # Dependency checks: wait until Postgres accepts connections, then bring the
+      # chat history schema up to date. The agent starts only after both succeed.
+      initContainers:
+      - name: wait-for-postgres
+        image: postgres:17-alpine
+        imagePullPolicy: IfNotPresent
+        command: ["sh", "-c"]
+        args:
+        - until pg_isready -h postgres.data.svc.cluster.local -p 5432 -U chat -d chat; do
+            echo "Waiting for Postgres..."; sleep 2; done
+        resources:
+          limits:
+            cpu: 100m
+            memory: 64Mi
+      - name: migrate
+        image: chat-agent:0.4.1
+        imagePullPolicy: IfNotPresent
+        command: ["alembic", "upgrade", "head"]
+        env:
+        - name: DATABASE_URL
+          valueFrom:
+            secretKeyRef:
+              name: chat-db
+              key: DATABASE_URL
+        resources:
+          limits:
+            cpu: 500m
+            memory: 512Mi
+      containers:
+      - name: chat-agent
+        # Built and loaded with `make images`. Never :latest on kind.
+        image: chat-agent:0.4.1
+        imagePullPolicy: IfNotPresent
+        env:
+        # The model, on Crusoe Managed Inference (https://api.inference.crusoecloud.com/v1).
+        - name: CRUSOE_MODEL
+          value: deepseek-ai/DeepSeek-V4.1-Flash
+        # Created from .env by `make crusoe_secret`, never committed.
+        - name: CRUSOE_API_KEY
+          valueFrom:
+            secretKeyRef:
+              name: crusoe-api-key
+              key: CRUSOE_API_KEY
+        # Only used if workflow.yml points the agent at its `local` Ollama LLM.
+        # Docker Desktop resolves host.docker.internal from pods to the Mac.
+        - name: OLLAMA_BASE_URL
+          value: http://host.docker.internal:11434
+        # The gateway's server certificate covers this name.
+        # Chat history: Postgres stores it, and Redis caches reads.
+        - name: DATABASE_URL
+          valueFrom:
+            secretKeyRef:
+              name: chat-db
+              key: DATABASE_URL
+        - name: REDIS_URL
+          value: redis://redis.data.svc.cluster.local:6379/0
+        - name: OPENSHELL_ENDPOINT
+          value: openshell.openshell.svc.cluster.local:8080
+        - name: OPENSHELL_MTLS_DIR
+          value: /etc/openshell-client
+        ports:
+        - name: http
+          containerPort: 8000
+        readinessProbe:
+          httpGet:
+            path: /health
+            port: http
+          periodSeconds: 5
+        livenessProbe:
+          httpGet:
+            path: /health
+            port: http
+          periodSeconds: 10
+          # NAT builds the workflow at startup, which takes a few seconds.
+          initialDelaySeconds: 20
+        volumeMounts:
+        - name: openshell-client
+          mountPath: /etc/openshell-client
+          readOnly: true
+        resources:
+          requests:
+            cpu: 100m
+            memory: 384Mi
+          limits:
+            cpu: "1"
+            memory: 1Gi
+      volumes:
+      # A kubernetes.io/tls Secret: ca.crt, tls.crt, and tls.key, the names the SDK expects.
+      - name: openshell-client
+        secret:
+          secretName: openshell-client-tls
+          defaultMode: 0440
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: chat-agent
+  labels:
+    app: chat-agent
+spec:
+  selector:
+    app: chat-agent
+  ports:
+  - name: http
+    port: 80
+    targetPort: http

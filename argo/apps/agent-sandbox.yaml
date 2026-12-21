@@ -1,0 +1,28 @@
+# Agent Sandbox controller and CRDs (kubernetes-sigs/agent-sandbox), a cluster-scoped
+# prerequisite of OpenShell that its chart deliberately doesn't install.
+# openshell/agent-sandbox/sandbox.yaml is the unmodified v1.0.15 release manifest:
+#   https://github.com/kubernetes-sigs/agent-sandbox/releases/download/v1.0.15/sandbox.yaml
+# To upgrade, replace that file with a newer release, commit, and run `make argo_deploy`.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: agent-sandbox
+  namespace: argocd
+  finalizers:
+  - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  source:
+    repoURL: http://argocd-gitserver.argocd.svc.cluster.local/repo.git
+    targetRevision: HEAD
+    path: openshell/agent-sandbox
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: agent-sandbox-system
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+    # The Sandbox CRD is too large for client-side apply's last-applied annotation.
+    - ServerSideApply=true

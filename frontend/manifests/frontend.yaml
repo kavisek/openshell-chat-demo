@@ -1,0 +1,57 @@
+# Next.js chat frontend on http://localhost:9000 (NodePort 30000).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: frontend
+  labels:
+    app: frontend
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: frontend
+  template:
+    metadata:
+      labels:
+        app: frontend
+    spec:
+      containers:
+      - name: frontend
+        # Built and loaded with `make images`. Never :latest on kind.
+        image: frontend:0.4.1
+        imagePullPolicy: IfNotPresent
+        env:
+        # The API routes call the chat agent server-side through in-cluster DNS.
+        - name: AGENT_URL
+          value: http://chat-agent.openshell.svc.cluster.local
+        ports:
+        - name: http
+          containerPort: 3000
+        readinessProbe:
+          httpGet:
+            path: /
+            port: http
+          periodSeconds: 5
+        resources:
+          requests:
+            cpu: 50m
+            memory: 128Mi
+          limits:
+            cpu: 500m
+            memory: 384Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: frontend
+  labels:
+    app: frontend
+spec:
+  type: NodePort
+  selector:
+    app: frontend
+  ports:
+  - name: http
+    port: 80
+    targetPort: http
+    nodePort: 30000

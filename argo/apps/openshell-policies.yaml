@@ -1,0 +1,22 @@
+# NetworkPolicies for OpenShell's pods that the chart and gateway don't create
+# (openshell/policies), in the openshell namespace.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: openshell-policies
+  namespace: argocd
+  finalizers:
+  - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  source:
+    repoURL: http://argocd-gitserver.argocd.svc.cluster.local/repo.git
+    targetRevision: HEAD
+    path: openshell/policies
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: openshell
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true

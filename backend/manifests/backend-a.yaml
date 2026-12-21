@@ -1,0 +1,66 @@
+# Arm A of the A/B test. Reachable directly on http://localhost:9002 (NodePort 30002).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: backend-a
+  labels:
+    app: inference-server
+    variant: "a"
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: inference-server
+      variant: "a"
+  template:
+    metadata:
+      labels:
+        app: inference-server
+        variant: "a"
+    spec:
+      containers:
+      - name: inference-server
+        # Built and loaded with `make images`. Never :latest on kind.
+        image: inference-server:0.1.1
+        imagePullPolicy: IfNotPresent
+        env:
+        - name: MODEL_VARIANT
+          value: "a"
+        ports:
+        - name: http
+          containerPort: 8000
+        readinessProbe:
+          httpGet:
+            path: /health
+            port: http
+          periodSeconds: 5
+        livenessProbe:
+          httpGet:
+            path: /health
+            port: http
+          periodSeconds: 10
+        resources:
+          requests:
+            cpu: 50m
+            memory: 96Mi
+          limits:
+            cpu: 500m
+            memory: 256Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: backend-a
+  labels:
+    app: inference-server
+    variant: "a"
+spec:
+  type: NodePort
+  selector:
+    app: inference-server
+    variant: "a"
+  ports:
+  - name: http
+    port: 80
+    targetPort: http
+    nodePort: 30002

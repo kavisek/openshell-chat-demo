@@ -1,0 +1,67 @@
+# Argo CD on the kind cluster. Include after Makefile.kind (`include Makefile.argo`).
+# Argo CD is the only thing installed imperatively; it then deploys every app under
+# argo/apps from the repo's COMMITTED state, served by the in-cluster git server.
+#
+#   make argo_start      # install Argo CD + git server, bootstrap the app-of-apps
+#   make argo_deploy     # after committing: fetch the new commits and re-sync every app
+#   make argo_status     # Argo pods and Application sync/health
+#   make argo_stop       # delete the argocd namespace (apps it deployed stay up)
+#
+# UI: http://localhost:9001, login argo / argo (or browse anonymously as admin).
+
+# Pin Argo CD. Bump by changing this and re-running `make argo_start`.
+ARGOCD_VERSION ?= v3.4.4
+ARGOCD_INSTALL := https://raw.githubusercontent.com/argoproj/argo-cd/$(ARGOCD_VERSION)/manifests/install.yaml
+ARGO_PASSWORD  ?= argo
+ARGO           := kubectl --context $(KCTX) -n argocd
+
+.PHONY: argo_start argo_stop argo_status argo_deploy argo_refresh argo_password
+
+argo_start: kind_create
+	kubectl --context $(KCTX) create namespace argocd --dry-run=client -o yaml | kubectl --context $(KCTX) apply -f -
+	@# Server-side apply: the CRDs are too big for client-side apply's annotation.
+	$(ARGO) apply --server-side --force-conflicts -f $(ARGOCD_INSTALL)
+	$(ARGO) apply -f argo/argocd-server-nodeport.yaml
+	$(ARGO) apply -f argo/gitserver.yaml
+	@# Local dev only: plain HTTP UI, anonymous admin, and an argo/argo admin account.
+	$(ARGO) patch configmap argocd-cmd-params-cm --type merge -p '{"data":{"server.insecure":"true"}}'
+	$(ARGO) patch configmap argocd-cm --type merge -p '{"data":{"accounts.argo":"apiKey,login","users.anonymous.enabled":"true"}}'
+	$(ARGO) patch configmap argocd-rbac-cm --type merge -p '{"data":{"policy.default":"role:admin","policy.csv":"g, argo, role:admin"}}'
+	@HASH=$$(docker run --rm httpd:2.4-alpine htpasswd -bnBC 10 "" $(ARGO_PASSWORD) | tr -d ':\n\r'); \
+	  $(ARGO) patch secret argocd-secret --type merge \
+	    -p "{\"stringData\":{\"admin.password\":\"$$HASH\",\"accounts.argo.password\":\"$$HASH\"}}"
+	$(ARGO) rollout restart deploy argocd-server
+	@# Bootstrap only once the git server answers, or root sits Unknown for ~3 min.
+	$(ARGO) rollout status deploy argocd-gitserver --timeout=300s
+	$(ARGO) rollout status deploy argocd-repo-server --timeout=300s
+	$(ARGO) rollout status statefulset argocd-application-controller --timeout=300s
+	$(ARGO) apply -f argo/root-app.yaml
+	@echo "Argo CD: http://localhost:9001 (argo / $(ARGO_PASSWORD))"
+
+argo_stop:
+	kubectl --context $(KCTX) delete namespace argocd --ignore-not-found
+
+argo_status:
+	$(ARGO) get pods
+	$(ARGO) get applications
+
+# THE way to deploy local changes: commit first, then run this. Don't kubectl apply
+# or helm upgrade an Argo-managed app; self-heal reverts it.
+argo_deploy:
+	@# Fetch new commits into the served bare clone in place. No restart, so the
+	@# git server never goes away and Argo never caches a "connection refused".
+	@$(ARGO) exec deploy/argocd-gitserver -c httpd -- sh -c '\
+	  git -C /srv/git/repo.git fetch --quiet /repo "+refs/heads/*:refs/heads/*" && \
+	  git -C /srv/git/repo.git update-server-info && \
+	  chown -R daemon:daemon /srv/git && \
+	  echo "Git server now serves $$(git -C /srv/git/repo.git rev-parse --short HEAD)"'
+	@$(MAKE) --no-print-directory argo_refresh
+
+# Hard refresh: make Argo re-read the git server now instead of on its ~3 min poll.
+argo_refresh:
+	@for app in $$($(ARGO) get applications -o name); do \
+	  $(ARGO) annotate $$app argocd.argoproj.io/refresh=hard --overwrite >/dev/null; done
+	@echo "Hard-refreshed every Argo Application."
+
+argo_password:
+	@echo $(ARGO_PASSWORD)

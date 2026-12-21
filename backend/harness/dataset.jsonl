@@ -1,0 +1,10 @@
+{"text": "This product is great", "expected": "positive"}
+{"text": "Terrible support and slow shipping", "expected": "negative"}
+{"text": "The box arrived on Tuesday", "expected": "neutral"}
+{"text": "Not good at all", "expected": "negative"}
+{"text": "I don't hate it", "expected": "positive"}
+{"text": "Really amazing but a bit slow", "expected": "positive"}
+{"text": "Never happy with the battery", "expected": "negative"}
+{"text": "Good screen, bad speakers, awful camera", "expected": "negative"}
+{"text": "I love the design and it is fast", "expected": "positive"}
+{"text": "It isn't broken anymore", "expected": "positive"}

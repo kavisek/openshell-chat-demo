@@ -1,0 +1,135 @@
+# In-cluster git server that serves THIS repository to Argo CD, so apps are synced
+# from local files instead of a remote git host. The repo is mounted onto the kind
+# node via extraMounts (hostPath /repo) and bare-cloned, then served over SMART HTTP
+# via git-http-backend (Argo CD's go-git client requires smart HTTP, not dumb HTTP).
+#
+# NOTE: it serves the COMMITTED state of the repo. After new commits, run
+# `make argo_deploy`: it fetches the new commits into the bare clone inside the
+# running pod (the repo is mounted in the httpd container too) and hard-refreshes
+# every app. Restarting the pod instead opens a window where the Service still
+# routes to the old pod and Argo caches "connection refused" for ~3 minutes.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: argocd-gitserver-httpd
+  namespace: argocd
+data:
+  git.conf: |
+    # git-http-backend (smart HTTP) served from /srv/git
+    LoadModule cgid_module modules/mod_cgid.so
+    SetEnv GIT_PROJECT_ROOT /srv/git
+    SetEnv GIT_HTTP_EXPORT_ALL
+    ScriptAliasMatch \
+      "(?x)^/(.*/(HEAD|info/refs|objects/(info/[^/]+|[0-9a-f]{2}/[0-9a-f]{38,}|pack/pack-[0-9a-f]{40,}\.(pack|idx))|git-(upload|receive)-pack))$" \
+      /usr/libexec/git-core/git-http-backend/$1
+    <Directory "/usr/libexec/git-core">
+      AllowOverride None
+      Options +ExecCGI
+      Require all granted
+    </Directory>
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: argocd-gitserver
+  namespace: argocd
+  labels:
+    app: argocd-gitserver
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: argocd-gitserver
+  template:
+    metadata:
+      labels:
+        app: argocd-gitserver
+    spec:
+      initContainers:
+      # Bare-clone the mounted repo into the directory served over HTTP.
+      - name: clone
+        image: alpine/git:2.45.2
+        command: ["sh", "-c"]
+        args:
+        - |
+          set -e
+          mkdir -p /srv/git
+          rm -rf /srv/git/repo.git
+          git config --global --add safe.directory /repo
+          git clone --bare /repo /srv/git/repo.git
+          git -C /srv/git/repo.git update-server-info
+          echo "served refs:" && git -C /srv/git/repo.git show-ref | head
+        volumeMounts:
+        - name: repo
+          mountPath: /repo
+          readOnly: true
+        - name: srv
+          mountPath: /srv
+      containers:
+      - name: httpd
+        image: httpd:2.4-alpine
+        command: ["sh", "-c"]
+        args:
+        - |
+          set -e
+          # git-daemon provides /usr/libexec/git-core/git-http-backend (smart HTTP CGI)
+          apk add --no-cache git git-daemon
+          # git-http-backend runs as the httpd 'daemon' user; own the repo to avoid
+          # git's "dubious ownership" fatal, and allow safe.directory system-wide.
+          chown -R daemon:daemon /srv/git
+          git config --system --add safe.directory '*'
+          cp /conf/git.conf /usr/local/apache2/conf/extra/git.conf
+          echo "Include conf/extra/git.conf" >> /usr/local/apache2/conf/httpd.conf
+          exec httpd-foreground
+        ports:
+        - containerPort: 80
+        # Only Ready once git-http-backend actually answers (not just once the container
+        # starts, because the `apk add` above takes a while). `make argo_start` / `argo_deploy`
+        # wait on this before pointing Argo at the repo; without it Argo's first
+        # ls-remote hits "connection refused" and root sits `Unknown` for ~3 min.
+        readinessProbe:
+          httpGet:
+            path: /repo.git/info/refs?service=git-upload-pack
+            port: 80
+          periodSeconds: 3
+          failureThreshold: 3
+        resources:
+          requests:
+            memory: "64Mi"
+            cpu: "50m"
+          limits:
+            memory: "192Mi"
+            cpu: "250m"
+        volumeMounts:
+        - name: repo
+          mountPath: /repo
+          readOnly: true
+        - name: srv
+          mountPath: /srv
+        - name: config
+          mountPath: /conf
+      volumes:
+      - name: repo
+        hostPath:
+          path: /repo
+          type: Directory
+      - name: srv
+        emptyDir: {}
+      - name: config
+        configMap:
+          name: argocd-gitserver-httpd
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: argocd-gitserver
+  namespace: argocd
+  labels:
+    app: argocd-gitserver
+spec:
+  selector:
+    app: argocd-gitserver
+  ports:
+  - name: http
+    port: 80
+    targetPort: 80

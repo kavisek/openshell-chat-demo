@@ -1,0 +1,22 @@
+# Only the chat agent (namespace openshell, label app=chat-agent) can reach Postgres
+# and Redis. kindnet enforces NetworkPolicies.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: chat-agent-only
+spec:
+  podSelector:
+    matchExpressions:
+    - {key: app, operator: In, values: [postgres, redis]}
+  policyTypes: [Ingress]
+  ingress:
+  - from:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: openshell
+      podSelector:
+        matchLabels:
+          app: chat-agent
+    ports:
+    - {port: 5432, protocol: TCP}
+    - {port: 6379, protocol: TCP}

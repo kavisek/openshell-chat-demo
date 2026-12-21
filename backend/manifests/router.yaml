@@ -1,0 +1,20 @@
+# A/B router: the Service the frontend sends "active" traffic to. Its selector
+# picks which arm serves that traffic. Flip it with `make ab_toggle` (or
+# `make ab_set VARIANT=a|b`), which edits the line below, commits this file,
+# and runs `make argo_deploy`. Don't edit it with kubectl: Argo self-heal reverts it.
+apiVersion: v1
+kind: Service
+metadata:
+  name: backend
+  labels:
+    app: inference-server
+    role: ab-router
+spec:
+  type: ClusterIP
+  selector:
+    app: inference-server
+    variant: "b"  # ab-active-variant
+  ports:
+  - name: http
+    port: 80
+    targetPort: http
