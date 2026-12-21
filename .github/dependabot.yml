@@ -13,11 +13,10 @@ updates:
     directory: /frontend
     schedule:
       interval: weekly
-    ignore:
-      # typescript-eslint, which Next's lint config uses, supports only TypeScript
-      # below 6.1. Remove this once it supports TypeScript 7.
-      - dependency-name: typescript
-        versions: [">=6.1.0"]
+    # TypeScript 7 (the tsc command) is installed as @typescript/native. The name
+    # typescript is the TypeScript 6 API package, @typescript/typescript6, because
+    # typescript-eslint and Next.js need a compiler API that TypeScript 7 doesn't
+    # have yet. Keep both until typescript-eslint supports TypeScript 7.
     groups:
       minor-and-patch:
         update-types: [minor, patch]
