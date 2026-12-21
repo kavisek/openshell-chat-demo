@@ -504,7 +504,7 @@ requires-dist = [
     { name = "openshell", specifier = "==0.1.13" },
     { name = "pydantic-settings", specifier = ">=2.16.4" },
     { name = "redis", specifier = ">=5" },
-    { name = "sqlalchemy", extras = ["asyncio"], specifier = ">=2.0" },
+    { name = "sqlalchemy", extras = ["asyncio"], specifier = ">=2.1.10" },
     { name = "strands-agents", extras = ["openai"], specifier = ">=1.70.0" },
 ]
 
