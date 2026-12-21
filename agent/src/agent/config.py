@@ -25,7 +25,7 @@ class Settings(BaseSettings):
     openshell_workspace: str = "default"
     # The image of each chat's sandbox: OpenShell's default image plus curl and jq, with
     # the Wikipedia-only policy baked in (sandbox/). Empty uses the gateway's default.
-    sandbox_image: str = "openshell-sandbox:0.1.0"
+    sandbox_image: str = "openshell-sandbox:0.1.1"
 
     # The shell tool that every harness uses to run commands in a chat's sandbox.
     shell_timeout_seconds: int = 60
