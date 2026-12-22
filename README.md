@@ -30,6 +30,8 @@ repository's committed files, served by an in-cluster git server.
 - `sandbox/`: the image of each chat's sandbox, with `curl`, `wget`, `jq`, and
   Python 3, and the OpenShell policy that allows only Wikipedia and
   kavisekhon.com.
+- `examples/`: example prompts for the chat app, and what the agent does with
+  each one in its sandbox ([examples.md](examples/examples.md)).
 - `argo/`: the Argo CD setup, an app-of-apps, and one `Application` per app.
 
 ## Contents
@@ -57,6 +59,10 @@ repository's committed files, served by an in-cluster git server.
   - [OpenShell Architecture](#openshell-architecture)
   - [How OpenShell Handles Network Traffic](#how-openshell-handles-network-traffic)
     - [Restrict Supervisor Egress](#restrict-supervisor-egress)
+- [Setting Up Tools](#setting-up-tools)
+  - [Add a Program to the Sandbox](#add-a-program-to-the-sandbox)
+  - [Let a Program Reach a Site](#let-a-program-reach-a-site)
+  - [Add an Agent Tool](#add-an-agent-tool)
 - [How the A/B Router Works](#how-the-ab-router-works)
 - [Compare the Arms](#compare-the-arms)
 - [Deploy a Code Change](#deploy-a-code-change)
@@ -927,6 +933,150 @@ To check which policies apply to a supervisor, run:
 kubectl --context kind-demo-openshell -n openshell get networkpolicy \
   -o custom-columns=NAME:.metadata.name,PODS:.spec.podSelector.matchLabels
 ```
+
+## Setting Up Tools
+
+This section is for developers who want to change what the chat agents can do
+in their sandboxes. A tool call depends on three things, and each lives in a
+different place:
+
+| Layer | What it controls | Where it lives |
+|---|---|---|
+| Programs | The commands a `shell` call can run, such as `curl` or `python3`. | `sandbox/Dockerfile`, the chat sandbox image. |
+| Network access | Which hosts each program may reach, and with which HTTP methods. | `sandbox/policy.yaml`, which the image carries to `/etc/openshell/policy.yaml`. |
+| Agent tools | The tools the model can call, such as `shell` and `web_search`. | `agent/src/agent/harness/`, and `agent/workflow.yml` for the NeMo Agent Toolkit. |
+
+To see the tools of each panel's harness, send `/tool` in the chat app. For
+examples of prompts that use the tools, see
+[examples/examples.md](examples/examples.md).
+
+### Add a Program to the Sandbox
+
+The sandbox runs as a non-root user, and its policy blocks package indexes, so
+`apt-get install` and `pip install` fail inside a running sandbox. Install
+programs in the image instead:
+
+1. Add the package to the `apt-get install` line in `sandbox/Dockerfile`.
+1. Bump the image tag. Set the same new tag in each of these places:
+
+   - `SANDBOX_TAG` in the `Makefile`.
+   - `sandbox_image` in `agent/src/agent/config.py`, the image the agent
+     creates sandboxes from.
+   - The `SANDBOX_IMAGE` row in `agent/README.md`.
+
+   The agent's code changed too, so also bump `AGENT_TAG` in the `Makefile`,
+   the image in `agent/manifests/agent.yaml`, and `version` in
+   `agent/pyproject.toml`.
+
+1. If the model should know about the program, list it in `SHELL_DOC` in
+   `agent/src/agent/harness/prompts.py`.
+1. Build the image and check it:
+
+   ```sh
+   make test_sandbox
+   make images
+   ```
+
+1. Commit the change, and deploy it with `make argo_deploy`.
+
+New chats get sandboxes from the new image. An existing chat's sandbox was
+created from the old image, so the agent replaces it on the chat's next
+command, and the files in its `/sandbox` folder are lost.
+
+### Let a Program Reach a Site
+
+The sandbox's supervisor allows a connection only when the policy names both
+the host and the program. To let every new sandbox reach a site, add a rule to
+`network_policies` in `sandbox/policy.yaml`:
+
+```yaml
+  example:
+    name: example
+    endpoints:
+      - host: api.example.com
+        port: 443
+        protocol: rest
+        enforcement: enforce
+        access: read-only
+    binaries:
+      - path: /usr/bin/curl
+```
+
+Keep the following in mind:
+
+- **Program paths:** name the program's real file, not a symlink. For example,
+  `python3` links to `/usr/bin/python3.14`, so the policy names
+  `/usr/bin/python3.14`, and `make test_sandbox` checks that every path the
+  policy names exists in the image. To find a program's real path, run
+  `readlink -f "$(command -v PROGRAM)"` in the image.
+- **Redirects and APIs:** list every host a request reaches. For example,
+  kavisekhon.com redirects to `kavi-ui-kavi-sekhon.vercel.app`, and the page
+  loads its content from a Cloud Run API, so the `kavisekhon` rule lists all
+  three hosts.
+- **Read-only access:** `access: read-only` allows only read requests, such
+  as `GET`. A `POST` gets `403`.
+- **TLS:** the supervisor terminates TLS with its own CA, and OpenShell points
+  `SSL_CERT_FILE` and `CURL_CA_BUNDLE` at a bundle that includes it. `curl` and
+  Python read those variables. A program that doesn't, such as `wget` (which
+  uses GnuTLS), needs its own setting: the image sets `ca_certificate` in
+  `/etc/wgetrc`.
+
+After you change the policy, do the following:
+
+1. Check the file:
+
+   ```sh
+   openshell policy lint sandbox/policy.yaml
+   ```
+
+1. Add the host to `test_policy_allows_only_wikipedia_and_kavisekhon` in
+   `agent/tests/test_wikipedia.py`. The test fails until the list of allowed
+   hosts matches the policy, so that no host is allowed by accident.
+1. Tell the model about the site in `SYSTEM_PROMPT` and `SHELL_DOC` in
+   `agent/src/agent/harness/prompts.py`, and in the system prompt in
+   `agent/workflow.yml`. Otherwise, the model assumes it can reach only
+   Wikipedia and kavisekhon.com.
+1. Bump the tags, build, and deploy, as in
+   [Add a Program to the Sandbox](#add-a-program-to-the-sandbox).
+
+To try a policy change in a sandbox before you commit it, load the image into
+kind under a test tag, create a sandbox from it, and run a request:
+
+```sh
+docker build -t openshell-sandbox:try sandbox
+kind load docker-image openshell-sandbox:try --name demo-openshell
+openshell sandbox create --name policy-try --from openshell-sandbox:try \
+  --no-keep --no-tty -- curl -sS -o /dev/null -w "%{http_code}\n" https://api.example.com
+```
+
+To change the policy of one running sandbox without a new image, use
+`openshell policy update`, as described in
+[Traffic to Applications Outside the Cluster](#traffic-to-applications-outside-the-cluster).
+
+### Add an Agent Tool
+
+Every harness gets the same tools, and each tool runs a command in the chat's
+sandbox through `SandboxShell` in `agent/src/agent/harness/drivers.py`. For
+example, `web_search` builds a `curl` command and runs it with
+`SandboxShell.run`. To add a tool, do the following:
+
+1. Add a method to `SandboxShell` that builds the command and calls
+   `self.run(chat_id, command)`. Quote every argument the model supplies with
+   `shlex.quote`, so the model can't inject shell commands.
+1. In `agent/src/agent/harness/prompts.py`, add the tool's description, which
+   the model reads, and add an entry to `TOOLS`, which `/tool` lists.
+1. Register the tool in each harness:
+
+   | Harness | Where to register the tool |
+   |---|---|
+   | Deep Agents | `DeepAgentsHarness._tools` in `deep_agents.py`, as a `StructuredTool`. |
+   | Google ADK | The `tools` list of the `LlmAgent` in `adk.py`. The function's docstring is its description. |
+   | Strands Agents | A `@tool` function in `StrandsHarness._agent` in `strands.py`. |
+   | NeMo Agent Toolkit | A function in `agent/src/agent/plugins.py`, plus an entry under `functions` and in `tool_names` in `agent/workflow.yml`. |
+
+1. Add tests to `agent/tests/test_harness.py`, and run `make test`.
+1. Bump the agent's image tag, build, and deploy, as in
+   [Add a Program to the Sandbox](#add-a-program-to-the-sandbox).
 
 ## How the A/B Router Works
 
