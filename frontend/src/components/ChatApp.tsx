@@ -26,6 +26,7 @@ import {
   type RunParams,
   titleFrom,
 } from "@/lib/chat";
+import { browsesHistory, promptHistory, stepHistory } from "@/lib/history";
 
 const STORAGE_KEY = "chat-manager:v1";
 // Set once this browser's chats have been copied to the server.
@@ -110,6 +111,10 @@ export default function ChatApp() {
   const [selected, setSelected] = useState<Record<string, string>>({});
   const [sandboxes, setSandboxes] = useState<Record<string, SandboxStatus>>({});
   const [draft, setDraft] = useState("");
+  // Where Up and Down are in the sent-message history: -1 is the draft being typed,
+  // which is kept in historyDraft while you browse.
+  const [historyIndex, setHistoryIndex] = useState(-1);
+  const historyDraft = useRef("");
   const [tab, setTab] = useState<Tab>("debug");
   const [debugHeight, setDebugHeight] = useState(260);
   // The sidebar's width in pixels, and the left panel's share of the split screen.
@@ -333,6 +338,7 @@ export default function ChatApp() {
   function send(text: string) {
     const content = text.trim();
     if (!content) return;
+    setHistoryIndex(-1);
     const chat = active;
     const ids = targets.map((i) => chat.panels[i]?.id).filter((id): id is string => Boolean(id));
     if (TOOL_COMMAND.test(content)) {
@@ -438,10 +444,30 @@ export default function ChatApp() {
     for (const p of active.panels) aborts.current.get(p.id)?.abort();
   }
 
+  /** Up and Down recall the messages you sent before, newest first, as in a shell. */
+  function browseHistory(e: KeyboardEvent<HTMLTextAreaElement>, direction: "older" | "newer") {
+    const box = e.currentTarget;
+    if (!browsesHistory(box.value, box.selectionStart, box.selectionEnd, direction)) return;
+    const history = promptHistory(chats);
+    const next = stepHistory(historyIndex, direction, history.length);
+    if (next === historyIndex) return;
+    e.preventDefault();
+    if (historyIndex === -1) historyDraft.current = draft;
+    const text = next === -1 ? historyDraft.current : history[next];
+    setHistoryIndex(next);
+    setDraft(text);
+    // Put the cursor at the end, so the next Up or Down keeps browsing.
+    requestAnimationFrame(() => box.setSelectionRange(text.length, text.length));
+  }
+
   function onKeyDown(e: KeyboardEvent<HTMLTextAreaElement>) {
-    if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+    if (e.nativeEvent.isComposing) return;
+    const plain = !e.shiftKey && !e.altKey && !e.metaKey && !e.ctrlKey;
+    if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
       send(draft);
+    } else if ((e.key === "ArrowUp" || e.key === "ArrowDown") && plain) {
+      browseHistory(e, e.key === "ArrowUp" ? "older" : "newer");
     }
   }
 
@@ -645,12 +671,16 @@ export default function ChatApp() {
             )}
             <textarea
               value={draft}
-              onChange={(e) => setDraft(e.target.value)}
+              onChange={(e) => {
+                // Editing a recalled message makes it the new draft.
+                setDraft(e.target.value);
+                setHistoryIndex(-1);
+              }}
               onKeyDown={onKeyDown}
               placeholder={
                 targets.length > 1
-                  ? "Message both panels (Enter to send, Shift+Enter for a new line, /tool lists the tools)"
-                  : `Message the ${SIDES[targets[0]].toLowerCase()} panel (Enter to send, /tool lists the tools)`
+                  ? "Message both panels (Enter to send, Shift+Enter for a new line, Up for earlier messages, /tool lists the tools)"
+                  : `Message the ${SIDES[targets[0]].toLowerCase()} panel (Enter to send, Up for earlier messages, /tool lists the tools)`
               }
               rows={2}
               aria-label="Message"

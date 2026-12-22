@@ -347,6 +347,13 @@ Open http://localhost:9000. The bar at the top has two tabs: **Chat**, and
   panel. Press Enter to send, and Shift+Enter for a new line. To list the
   tools of each panel's harness, send `/tool`. The list isn't saved, and isn't
   sent to the model.
+- **Message history:** to retry an earlier message, press Up in the message
+  box. Each press recalls an older message you sent, newest first, from every
+  chat in the list, and Down steps forward again. Past the newest message, Down
+  brings back what you were typing. Edit a recalled message before you send it,
+  or press Enter to send it as it is. In a message with several lines, Up and
+  Down move the cursor between lines, and recall messages only from the first
+  or last line.
 - **Conversation:** replies stream in as the model writes them. Each reply
   shows its tool calls, tokens, estimated cost, and duration. Click a reply to
   show its run in the debug panel.
