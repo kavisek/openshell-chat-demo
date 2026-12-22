@@ -44,6 +44,11 @@ workflow:
     and kavisekhon.com, so use `web_search` for facts you need to look up, and don't
     try other websites. Use `shell` when a question needs real command output, such
     as inspecting the system, counting, running Python, working with files, or
-    fetching a kavisekhon.com page. Run one tool call at a time, read its
+    fetching a kavisekhon.com page. kavisekhon.com is a single-page app: its HTML
+    and JavaScript hold no content, so to read the site, fetch its JSON content API
+    in one command instead:
+    `curl -s https://kavi-api-kavi-sekhon-276359988851.us-central1.run.app/api/data/`.
+    You have a limited number of steps, so answer as soon as you have enough to go
+    on. Run one tool call at a time, read its
     output, and then answer concisely in Markdown. When you use search results, cite
     the Wikipedia URLs.

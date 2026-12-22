@@ -205,8 +205,10 @@ class FakeHarness:
 
     id = "nat"
 
-    def __init__(self, fail: bool = False) -> None:
+    def __init__(self, fail: bool = False, *, calls: int = 1, answer: str = "done",
+                 error: Exception | None = None) -> None:
         self.fail = fail
+        self.calls, self.answer, self.error = calls, answer, error
         self.turns: list[Turn] = []
 
     def describe(self) -> dict[str, Any]:
@@ -214,13 +216,16 @@ class FakeHarness:
 
     async def run(self, turn: Turn, tracker: RunTracker, emit: Any) -> str:
         self.turns.append(turn)
-        call, event = tracker.llm_start("m")
-        emit(event)
-        emit(tracker.llm_end(call, "m", {"prompt_tokens": 10, "completion_tokens": 2,
-                                         "total_tokens": 12}, []))
+        for _ in range(self.calls):
+            call, event = tracker.llm_start("m")
+            emit(event)
+            emit(tracker.llm_end(call, "m", {"prompt_tokens": 10, "completion_tokens": 2,
+                                             "total_tokens": 12}, []))
         if self.fail:
             raise RuntimeError("model went away")
-        return "done"
+        if self.error:
+            raise self.error
+        return self.answer
 
 
 def collect(runner: HarnessRunner, turn: Turn) -> list[dict[str, Any]]:
@@ -242,6 +247,28 @@ def test_runner_reports_errors_with_partial_usage() -> None:
     got = collect(HarnessRunner([FakeHarness(fail=True)]), a_turn())
     assert got[-1]["type"] == "error" and "model went away" in got[-1]["detail"]
     assert got[-1]["usage"]["total_tokens"] == 12
+
+
+class LlmCallsLimitExceededError(Exception):
+    """Stands in for Google ADK's error of the same name."""
+
+
+def test_runner_explains_a_run_that_ends_at_the_step_limit_without_an_answer() -> None:
+    got = collect(HarnessRunner([FakeHarness(calls=3, answer="")]), a_turn(max_steps=3))
+    assert got[-1]["type"] == "error"
+    assert got[-1]["detail"].startswith("Stopped at the step limit (3 LLM calls)")
+    assert got[-1]["usage"]["total_tokens"] == 36
+
+
+def test_runner_explains_adk_step_limit_errors() -> None:
+    harness = FakeHarness(calls=2, error=LlmCallsLimitExceededError("limit of `2` exceeded"))
+    got = collect(HarnessRunner([harness]), a_turn(max_steps=2))
+    assert got[-1]["type"] == "error" and "Raise Steps" in got[-1]["detail"]
+
+
+def test_runner_keeps_an_empty_answer_below_the_step_limit() -> None:
+    got = collect(HarnessRunner([FakeHarness(answer="")]), a_turn(max_steps=8))
+    assert got[-1] == {**got[-1], "type": "final", "content": ""}
 
 
 def test_runner_lists_only_the_harnesses_it_was_given() -> None:

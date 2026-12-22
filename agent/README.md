@@ -62,7 +62,9 @@ The rest of the service:
 - `src/agent/sandboxes.py` maps each chat ID to one sandbox, named `chat-<chat ID>`.
   OpenShell caps sandbox names at 19 characters, so a chat ID has at most 14.
   The first tool call in a chat creates the sandbox, and later calls reuse it,
-  so files persist for the whole chat.
+  so files persist for the whole chat. A sandbox created from another image than
+  `SANDBOX_IMAGE` is out of date: the next tool call deletes it and creates it
+  again from `SANDBOX_IMAGE`, and its files are lost.
 - `src/agent/events.py` holds `RunTracker`, which builds every harness's events
   and keeps the run's totals, and `StepTranslator`, which feeds it from NAT's
   intermediate steps. It also maps LangChain and ADK token usage to the same

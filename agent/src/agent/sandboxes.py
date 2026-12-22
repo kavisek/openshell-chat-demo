@@ -7,6 +7,7 @@ The OpenShell SDK is synchronous, so callers run these methods in a worker threa
 
 from __future__ import annotations
 
+import logging
 import re
 import threading
 import time
@@ -41,11 +42,16 @@ class SandboxAPI(Protocol):
         self, sandbox: str, command: list[str], *, workspace: str, timeout_seconds: int | None
     ) -> Any: ...
     def delete(self, name: str, *, workspace: str, allow_missing: bool = ...) -> Any: ...
+    def wait_deleted(self, name: str, *, workspace: str, timeout_seconds: float = ...) -> Any: ...
     def list_all(self, *, workspace: str) -> list[Any]: ...
 
 
 # Reads a sandbox's current policy revision: (sandbox name) -> the revision as a dict.
 PolicyReader = Callable[[str], dict[str, Any]]
+# Reads the image a sandbox was created from: (sandbox name) -> the image, or "".
+ImageReader = Callable[[str], str]
+
+log = logging.getLogger(__name__)
 
 
 def grpc_policy_reader(client: SandboxClient, workspace: str) -> PolicyReader:
@@ -61,6 +67,19 @@ def grpc_policy_reader(client: SandboxClient, workspace: str) -> PolicyReader:
         response = client._stub.GetSandboxPolicyStatus(request, timeout=10)
         result: dict[str, Any] = MessageToDict(response)
         return result
+
+    return read
+
+
+def grpc_image_reader(client: SandboxClient, workspace: str) -> ImageReader:
+    """Reads a sandbox's image with the gateway's GetSandbox call, which returns the spec
+    the sandbox was created with. The SDK's SandboxRef leaves the spec out."""
+
+    def read(name: str) -> str:
+        request = openshell_pb2.GetSandboxRequest(
+            workspace_scope=_workspace_scope(workspace), name=name)
+        response = client._stub.GetSandbox(request, timeout=10)
+        return str(response.sandbox.spec.template.image)
 
     return read
 
@@ -90,11 +109,13 @@ def _is_not_found(error: Exception) -> bool:
 
 class SandboxManager:
     def __init__(self, client: SandboxAPI, workspace: str,
-                 read_policy: PolicyReader | None = None, image: str = "") -> None:
+                 read_policy: PolicyReader | None = None, image: str = "",
+                 read_image: ImageReader | None = None) -> None:
         self._client = client
         self._workspace = workspace
         self._image = image
         self._read_policy = read_policy
+        self._read_image = read_image
         self._locks: dict[str, threading.Lock] = {}
         self._locks_guard = threading.Lock()
 
@@ -110,9 +131,14 @@ class SandboxManager:
         name = sandbox_name(chat_id)
         with self._lock(name):
             try:
-                if self._client.get(name, workspace=self._workspace).phase == READY:
+                phase = self._client.get(name, workspace=self._workspace).phase
+                if self._outdated(name):
+                    self._replace(name)
+                    created = True
+                elif phase == READY:
                     return name, False
-                created = False
+                else:
+                    created = False
             except Exception as error:
                 if not _is_not_found(error):
                     raise
@@ -120,6 +146,26 @@ class SandboxManager:
                 created = True
             self._client.wait_ready(name, workspace=self._workspace, timeout_seconds=180)
             return name, created
+
+    def _outdated(self, name: str) -> bool:
+        """Whether the sandbox was created from another image than the configured one,
+        such as before a new sandbox image was deployed. Its tools and policy are then
+        out of date. If the image can't be read, the sandbox is kept."""
+        if not (self._image and self._read_image):
+            return False
+        try:
+            image = self._read_image(name)
+        except Exception:
+            log.warning("Couldn't read the image of sandbox %s; keeping it.", name, exc_info=True)
+            return False
+        return bool(image) and image != self._image
+
+    def _replace(self, name: str) -> None:
+        """Recreates the sandbox from the configured image. Its files are lost."""
+        log.info("Replacing sandbox %s with one from %s.", name, self._image)
+        self._client.delete(name, workspace=self._workspace, allow_missing=True)
+        self._client.wait_deleted(name, workspace=self._workspace, timeout_seconds=120)
+        self._client.create(workspace=self._workspace, name=name, spec=self._spec())
 
     def _spec(self) -> Any:
         """The sandbox spec: the configured image, and no policy, so the sandbox uses
@@ -192,4 +238,4 @@ def get_manager() -> SandboxManager:
     client = _connect()
     workspace = settings.openshell_workspace
     return SandboxManager(client, workspace, grpc_policy_reader(client, workspace),
-                          settings.sandbox_image)
+                          settings.sandbox_image, grpc_image_reader(client, workspace))

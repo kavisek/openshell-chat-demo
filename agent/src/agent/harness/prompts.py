@@ -8,7 +8,11 @@ whole chat. `web_search` searches English Wikipedia from that sandbox. The sandb
 OpenShell policy allows network access only to Wikipedia and kavisekhon.com, so use
 `web_search` for facts you need to look up, and don't try other websites. Use `shell`
 when a question needs real command output, such as inspecting the system, counting,
-running Python, working with files, or fetching a kavisekhon.com page.
+running Python, working with files, or fetching a kavisekhon.com page. kavisekhon.com
+is a single-page app: its HTML and JavaScript hold no content, so to read the site, fetch
+its JSON content API in one command instead:
+`curl -s https://kavi-api-kavi-sekhon-276359988851.us-central1.run.app/api/data/`.
+You have a limited number of steps, so answer as soon as you have enough to go on.
 Run one tool call at a time, read its output, and then answer concisely in Markdown.
 When you use search results, cite the Wikipedia URLs."""
 
@@ -36,7 +40,7 @@ TOOLS = [
     {"name": "shell", "description": "Runs a bash command in the chat's OpenShell sandbox."},
     {"name": "web_search",
      "description": "Searches English Wikipedia from the chat's sandbox. "
-                    "The sandbox policy allows no other site."},
+                    "The sandbox policy allows only Wikipedia and kavisekhon.com."},
 ]
 
 # Deep Agents' file tools need python3 in a sandbox backend, which the OpenShell image

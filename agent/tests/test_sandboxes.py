@@ -40,3 +40,35 @@ def test_status_and_delete(fake_client: FakeSandboxClient) -> None:
                                        "phase": "ready"}
     manager.delete("chat1")
     assert manager.status("chat1") is None
+
+
+def test_a_sandbox_from_an_outdated_image_is_replaced_on_its_next_command(
+    fake_client: FakeSandboxClient,
+) -> None:
+    images = {"chat-chat1": "nvcr.io/nvidia/base/ubuntu:24.04"}
+    manager = SandboxManager(fake_client, "default", image="openshell-sandbox:0.1.2",
+                             read_image=images.__getitem__)
+    fake_client.sandboxes["chat-chat1"] = ["old command"]
+    result = manager.run("chat1", "curl --version", timeout_seconds=5)
+    assert result.created is True
+    assert fake_client.deleted == ["chat-chat1"] and fake_client.created == ["chat-chat1"]
+    assert fake_client.sandboxes["chat-chat1"] == ["curl --version"]
+
+
+def test_a_sandbox_from_the_configured_image_is_kept(fake_client: FakeSandboxClient) -> None:
+    manager = SandboxManager(fake_client, "default", image="openshell-sandbox:0.1.2",
+                             read_image=lambda name: "openshell-sandbox:0.1.2")
+    fake_client.sandboxes["chat-chat1"] = []
+    assert manager.run("chat1", "ls", timeout_seconds=5).created is False
+    assert fake_client.deleted == []
+
+
+@pytest.mark.parametrize("read", [lambda name: "", lambda name: 1 / 0])
+def test_a_sandbox_whose_image_is_unknown_is_kept(
+    fake_client: FakeSandboxClient, read: object,
+) -> None:
+    manager = SandboxManager(fake_client, "default", image="openshell-sandbox:0.1.2",
+                             read_image=read)  # type: ignore[arg-type]
+    fake_client.sandboxes["chat-chat1"] = []
+    assert manager.run("chat1", "ls", timeout_seconds=5).created is False
+    assert fake_client.deleted == []

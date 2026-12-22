@@ -73,6 +73,7 @@ class FakeSandboxClient:
         self.sandboxes: dict[str, list[str]] = {}
         self.created: list[str] = []
         self.specs: list[Any] = []
+        self.deleted: list[str] = []
 
     def health(self) -> Any:
         return SimpleNamespace(version="test")
@@ -99,6 +100,10 @@ class FakeSandboxClient:
 
     def delete(self, name: str, *, workspace: str, allow_missing: bool = False) -> Any:
         self.sandboxes.pop(name, None)
+        self.deleted.append(name)
+
+    def wait_deleted(self, name: str, *, workspace: str, timeout_seconds: float = 60) -> Any:
+        assert name not in self.sandboxes
 
     def list_all(self, *, workspace: str) -> list[Any]:
         return [SimpleNamespace(name=n, id=f"id-{n}", phase=READY) for n in self.sandboxes]

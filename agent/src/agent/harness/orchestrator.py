@@ -17,6 +17,15 @@ from agent.harness.nat import NatHarness
 from agent.harness.strands import StrandsHarness
 from agent.sandboxes import SandboxManager
 
+# Harness errors that mean the run hit its step limit, by class name: Google ADK raises
+# LlmCallsLimitExceededError.
+_STEP_LIMIT_ERRORS = {"LlmCallsLimitExceededError"}
+
+
+def step_limit_detail(max_steps: int) -> str:
+    return (f"Stopped at the step limit ({max_steps} LLM calls) before the model answered. "
+            "Raise Steps in the panel's settings, or ask a narrower question.")
+
 
 class HarnessRunner:
     """Streams one turn of any harness as events, ending with `final` or `error`.
@@ -50,10 +59,17 @@ class HarnessRunner:
         async def work() -> None:
             try:
                 answer = await harness.run(turn, tracker, emit)
-                emit({"type": "final", "content": answer, **tracker.summary()})
+                if not answer.strip() and tracker.llm_calls >= turn.params.max_steps:
+                    # Some harnesses end quietly at the limit, with no answer.
+                    emit({"type": "error", "detail": step_limit_detail(turn.params.max_steps),
+                          **tracker.summary()})
+                else:
+                    emit({"type": "final", "content": answer, **tracker.summary()})
             except Exception as error:
-                emit({"type": "error", "detail": f"{type(error).__name__}: {error}",
-                      **tracker.summary()})
+                detail = (step_limit_detail(turn.params.max_steps)
+                          if type(error).__name__ in _STEP_LIMIT_ERRORS
+                          else f"{type(error).__name__}: {error}")
+                emit({"type": "error", "detail": detail, **tracker.summary()})
             finally:
                 loop.call_soon_threadsafe(queue.put_nowait, None)
 

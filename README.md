@@ -341,7 +341,9 @@ Open http://localhost:9000. The bar at the top has two tabs: **Chat**, and
 - **Parameters:** the bar above the message box holds each panel's settings:
   the harness, the temperature, the output token cap per LLM call (**Max
   out**), whether the model thinks first, and the cap on LLM calls in one turn
-  (**Steps**). They apply from the panel's next turn.
+  (**Steps**). They apply from the panel's next turn. If a turn reaches the
+  Steps limit before the model answers, the reply says so, rather than ending
+  empty.
 - **Message box:** **Both** sends your message to both panels at once, so you
   can compare them on the same prompt. **Left** or **Right** sends it to one
   panel. Press Enter to send, and Shift+Enter for a new line. To list the
@@ -656,7 +658,11 @@ When you send a message, the following happens:
 1. On a panel's first command, the gateway creates a `Sandbox` resource named
    `chat-<panel ID>`. The Agent Sandbox controller turns it into a pod in the
    `openshell` namespace. Later commands reuse that sandbox, so files persist
-   for the whole conversation.
+   for the whole conversation. The exception is a sandbox created from an
+   older image than the agent's `SANDBOX_IMAGE`, such as one from before you
+   deployed a new sandbox image. On its next command, the agent deletes it and
+   creates it again from the current image, so the chat gets the current tools
+   and policy, and its files are lost.
 1. The gateway runs the command in the sandbox pod, and returns its exit code
    and output to the agent. The agent passes them to the model, which either
    calls the tool again or writes its answer.

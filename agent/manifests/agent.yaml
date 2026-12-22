@@ -41,7 +41,7 @@ spec:
             cpu: 100m
             memory: 64Mi
       - name: migrate
-        image: chat-agent:0.4.3
+        image: chat-agent:0.4.4
         imagePullPolicy: IfNotPresent
         command: ["alembic", "upgrade", "head"]
         env:
@@ -57,7 +57,7 @@ spec:
       containers:
       - name: chat-agent
         # Built and loaded with `make images`. Never :latest on kind.
-        image: chat-agent:0.4.3
+        image: chat-agent:0.4.4
         imagePullPolicy: IfNotPresent
         env:
         # The model, on Crusoe Managed Inference (https://api.inference.crusoecloud.com/v1).
