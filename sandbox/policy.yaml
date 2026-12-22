@@ -1,7 +1,8 @@
 # The OpenShell policy of every chat sandbox. The sandbox's supervisor enforces it.
 #
-# Network: only Wikipedia, read-only, and only from curl, for the web_search tool.
-# Every other host, and every other program, gets "Permission denied". To check the
+# Network: read-only access to Wikipedia, for the web_search tool, and to
+# kavisekhon.com, from curl, wget, and Python only. Every other host, and every other
+# program, gets "Permission denied". To check the
 # file, run: openshell policy lint sandbox/policy.yaml
 version: 1
 filesystem_policy:
@@ -33,3 +34,29 @@ network_policies:
         access: read-only
     binaries:
       - path: /usr/bin/curl
+      - path: /usr/bin/wget
+      - path: /usr/bin/python3.14
+  kavisekhon:
+    name: kavisekhon
+    endpoints:
+      # kavisekhon.com redirects to its Vercel deployment, a single-page app that loads
+      # its content from a Cloud Run API, so all three hosts are allowed.
+      - host: kavisekhon.com
+        port: 443
+        protocol: rest
+        enforcement: enforce
+        access: read-only
+      - host: kavi-ui-kavi-sekhon.vercel.app
+        port: 443
+        protocol: rest
+        enforcement: enforce
+        access: read-only
+      - host: kavi-api-kavi-sekhon-276359988851.us-central1.run.app
+        port: 443
+        protocol: rest
+        enforcement: enforce
+        access: read-only
+    binaries:
+      - path: /usr/bin/curl
+      - path: /usr/bin/wget
+      - path: /usr/bin/python3.14

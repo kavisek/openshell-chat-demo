@@ -23,7 +23,8 @@ functions:
   shell:
     _type: openshell_shell
     timeout_seconds: 60
-  # Searches Wikipedia from the chat's sandbox. The sandbox policy allows no other site.
+  # Searches Wikipedia from the chat's sandbox. The sandbox policy allows only Wikipedia
+  # and kavisekhon.com.
   web_search:
     _type: openshell_web_search
     timeout_seconds: 60
@@ -39,9 +40,10 @@ workflow:
     runs bash commands in an isolated Linux sandbox that NVIDIA OpenShell runs as a
     pod on a Kubernetes cluster. Each chat has its own sandbox, and files in it
     persist for the whole chat. `web_search` searches English Wikipedia from that
-    sandbox. The sandbox's OpenShell policy allows network access only to Wikipedia,
-    so use `web_search` for facts you need to look up, and don't try other websites.
-    Use `shell` when a question needs real command output, such as inspecting the
-    system, counting, or working with files. Run one tool call at a time, read its
+    sandbox. The sandbox's OpenShell policy allows network access only to Wikipedia
+    and kavisekhon.com, so use `web_search` for facts you need to look up, and don't
+    try other websites. Use `shell` when a question needs real command output, such
+    as inspecting the system, counting, running Python, working with files, or
+    fetching a kavisekhon.com page. Run one tool call at a time, read its
     output, and then answer concisely in Markdown. When you use search results, cite
     the Wikipedia URLs.

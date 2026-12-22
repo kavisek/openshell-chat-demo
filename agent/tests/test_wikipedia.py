@@ -1,7 +1,8 @@
 """The web_search tool's command, checked against what the sandbox runs and allows.
 
 The sandbox image runs the command with curl and jq, and its OpenShell policy
-(sandbox/policy.yaml) allows only Wikipedia, so these tests keep the three in step.
+(sandbox/policy.yaml) allows only Wikipedia and kavisekhon.com, so these tests keep the
+three in step.
 """
 
 import json
@@ -64,16 +65,33 @@ def test_limit_sets_how_many_results_and_extracts() -> None:
     assert params["generator"] == "search" and params["prop"] == "extracts|info"
 
 
+SHELL_PROGRAMS = ["/usr/bin/curl", "/usr/bin/wget", "/usr/bin/python3.14"]
+
+
+def test_policy_allows_only_wikipedia_and_kavisekhon() -> None:
+    rules = yaml.safe_load(POLICY.read_text())["network_policies"]
+    hosts = {(e["host"], e["port"]) for rule in rules.values() for e in rule["endpoints"]}
+    assert hosts == {
+        ("en.wikipedia.org", 443),
+        ("kavisekhon.com", 443),
+        # kavisekhon.com redirects here, and the page loads its content from the API.
+        ("kavi-ui-kavi-sekhon.vercel.app", 443),
+        ("kavi-api-kavi-sekhon-276359988851.us-central1.run.app", 443),
+    }
+    for rule in rules.values():
+        for endpoint in rule["endpoints"]:
+            assert endpoint["access"] == "read-only" and endpoint["enforcement"] == "enforce"
+        assert [b["path"] for b in rule["binaries"]] == SHELL_PROGRAMS
+
+
 def test_policy_allows_the_host_and_binary_the_command_uses() -> None:
-    policy = yaml.safe_load(POLICY.read_text())
-    rules = policy["network_policies"]
-    assert list(rules) == ["wikipedia"], "the sandbox may reach only Wikipedia"
+    rules = yaml.safe_load(POLICY.read_text())["network_policies"]
     url = urlsplit(WIKIPEDIA_API)
+    assert url.scheme == "https"
     [endpoint] = rules["wikipedia"]["endpoints"]
     assert (endpoint["host"], endpoint["port"]) == (url.hostname, 443)
-    assert url.scheme == "https"
-    assert endpoint["access"] == "read-only" and endpoint["enforcement"] == "enforce"
-    assert [b["path"] for b in rules["wikipedia"]["binaries"]] == ["/usr/bin/curl"]
+    assert _split(wikipedia_command("q"))[0][0] == "curl"
+    assert "/usr/bin/curl" in [b["path"] for b in rules["wikipedia"]["binaries"]]
 
 
 @needs_jq

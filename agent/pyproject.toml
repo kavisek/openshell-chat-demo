@@ -1,6 +1,6 @@
 [project]
 name = "chat-agent"
-version = "0.4.2"
+version = "0.4.3"
 license = "MIT"
 description = "NeMo Agent Toolkit chat agent that runs its tool calls in NVIDIA OpenShell sandboxes."
 readme = "README.md"

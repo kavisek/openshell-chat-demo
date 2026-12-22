@@ -126,7 +126,7 @@ with a `type`:
 | `DATABASE_URL` | None | The chat history database, such as `postgresql+asyncpg://chat:PASSWORD@HOST:5432/chat`. In the cluster, from the `chat-db` Secret. Without it, the `/v1/chats` endpoints return `503`. |
 | `REDIS_URL` | None | The cache, such as `redis://redis.data.svc.cluster.local:6379/0`. Without it, reads go straight to Postgres. |
 | `CACHE_TTL_SECONDS` | `300` | How long Redis keeps a cached chat or chat list. |
-| `SANDBOX_IMAGE` | `openshell-sandbox:0.1.1` | The image of each new chat sandbox, built from `../sandbox/`, with `curl`, `jq`, and the Wikipedia-only policy. Empty uses the gateway's default image. |
+| `SANDBOX_IMAGE` | `openshell-sandbox:0.1.2` | The image of each new chat sandbox, built from `../sandbox/`, with `curl`, `wget`, `jq`, Python 3, and the policy that allows only Wikipedia and kavisekhon.com. Empty uses the gateway's default image. |
 | `SHELL_TIMEOUT_SECONDS` | `60` | The time limit for one `shell` command, for Deep Agents, Google ADK, and Strands Agents. NAT's is `timeout_seconds` in `workflow.yml`. |
 | `SHELL_MAX_OUTPUT_CHARS` | `8000` | Truncates a command's stdout and stderr to this length. |
 

@@ -27,8 +27,9 @@ repository's committed files, served by an in-cluster git server.
 - `openshell/`: the vendored Agent Sandbox release manifest that OpenShell needs,
   and the NetworkPolicies this repository adds. Argo CD installs the OpenShell
   gateway itself from NVIDIA's Helm chart.
-- `sandbox/`: the image of each chat's sandbox, with `curl`, `jq`, and the
-  OpenShell policy that allows only Wikipedia.
+- `sandbox/`: the image of each chat's sandbox, with `curl`, `wget`, `jq`, and
+  Python 3, and the OpenShell policy that allows only Wikipedia and
+  kavisekhon.com.
 - `argo/`: the Argo CD setup, an app-of-apps, and one `Application` per app.
 
 ## Contents
@@ -399,16 +400,25 @@ Wikipedia."
 
 The search doesn't run in the agent. It runs as a `curl` command in the chat's
 sandbox, so it goes through the sandbox's supervisor, like any command there.
-The sandbox's OpenShell policy, `sandbox/policy.yaml`, allows exactly one
-thing on the network:
+The sandbox's OpenShell policy, `sandbox/policy.yaml`, allows the following
+on the network:
 
 | Allowed | Value |
 |---|---|
-| Host and port | `en.wikipedia.org:443` |
+| Hosts and port | `en.wikipedia.org:443`, and for kavisekhon.com, three hosts on port 443: `kavisekhon.com`, `kavi-ui-kavi-sekhon.vercel.app` (its redirect target), and `kavi-api-kavi-sekhon-276359988851.us-central1.run.app` (the API the page loads its content from). |
 | Access | `read-only`: the supervisor terminates TLS and allows only read requests, such as `GET`. A `POST` gets `403`. |
-| Program | `/usr/bin/curl`. Any other program, such as Bash's `/dev/tcp`, gets `Permission denied`. |
+| Programs | `/usr/bin/curl`, `/usr/bin/wget`, and `/usr/bin/python3.14` (what `python3` links to). Any other program, such as Bash's `/dev/tcp`, gets `Permission denied`. |
 
-Every other host is refused: `curl` reports `Could not connect to server`. The policy is baked into the
+Every other host is refused: `curl` reports `Could not connect to server`, and
+`wget` and Python report `Permission denied`.
+
+The `shell` tool can use the same programs. For example, ask "What is
+kavisekhon.com about? Fetch it in the sandbox." The model then runs a command
+such as `curl -sL https://kavisekhon.com`. Python has only its standard
+library, so it fetches pages with `urllib.request`. Wikipedia refuses Python's
+default User-Agent with `403`, so a Python request to Wikipedia must set one.
+`wget` uses GnuTLS, which ignores `SSL_CERT_FILE`, so the image's `/etc/wgetrc`
+points it at the supervisor's CA bundle. The policy is baked into the
 sandbox image (`sandbox/Dockerfile`) at `/etc/openshell/policy.yaml`. The agent
 creates each sandbox from that image, and OpenShell reads the policy from the
 file because the create request doesn't include one. To check the file after
@@ -706,7 +716,7 @@ untrusted agent process and the network.
 | Gateway | Authenticates clients, manages sandbox lifecycles, checks policies before it applies them, and stores provider credentials. | The `openshell-0` pod. Clients authenticate with mutual TLS. |
 | Supervisor | Enforces the sandbox's policy: it proxies network traffic, injects credentials, and limits the filesystem and system calls. | One `os-supervisor-<UUID>` pod for each sandbox. |
 | Agent process | Runs the agent and its tool calls. It's untrusted, and has no direct network access. | The `default--chat-<panel ID>` pod. The harnesses run in the chat agent, outside the sandbox, and only their `shell` and `web_search` tool calls run here. |
-| Approved endpoints | The only hosts that the supervisor connects to for the sandbox. | `en.wikipedia.org:443`, read-only, and only for `curl` (`sandbox/policy.yaml`). |
+| Approved endpoints | The only hosts that the supervisor connects to for the sandbox. | `en.wikipedia.org:443` and `kavisekhon.com:443` (with its Vercel redirect target and its Cloud Run API), read-only, and only for `curl`, `wget`, and `python3` (`sandbox/policy.yaml`). |
 
 > **Note:** In the upstream design, the agent harness, such as Claude Code or
 > Codex, runs inside the sandbox. This demo runs its harnesses (NeMo Agent
@@ -790,8 +800,9 @@ another chat's supervisor or sandbox.
 
 #### Traffic to Applications Outside the Cluster
 
-Chat sandboxes can reach one host: `en.wikipedia.org`, read-only, and only
-with `curl` (see [Search Wikipedia from the Sandbox](#search-wikipedia-from-the-sandbox)).
+Chat sandboxes can reach two sites, `en.wikipedia.org` and `kavisekhon.com`
+(with its Vercel redirect target and its Cloud Run API), read-only, and only with `curl`, `wget`, or
+`python3` (see [Search Wikipedia from the Sandbox](#search-wikipedia-from-the-sandbox)).
 The supervisor refuses every other connection, including to in-cluster
 Services, such as the chat agent and Postgres. A sandbox created from
 OpenShell's default image has no `network_policies` section at all, so it
@@ -1036,7 +1047,9 @@ make test_sandbox
 The check builds the image from `sandbox/`, and runs it without a network. It
 confirms the following:
 
-- `curl` is at `/usr/bin/curl`, the only binary the policy lets reach Wikipedia.
+- Every program the policy lets use the network (`curl`, `wget`, and
+  `python3.14`) is at the path the policy names, and `wget` trusts the
+  supervisor's CA.
 - The image's `jq` prints the `web_search` results as the agent's tests expect.
 - The image carries `sandbox/policy.yaml` unchanged, and has every path the
   policy names.
